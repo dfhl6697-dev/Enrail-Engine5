@@ -1,5 +1,5 @@
 
-name: RASK UE5 Project Inspector
+name: RASK Android APK Build Attempt
 
 on:
   workflow_dispatch:
@@ -11,69 +11,70 @@ permissions:
   contents: read
 
 jobs:
-  inspect:
-    name: Inspect RASK Unreal Project
+  build:
+    name: Build RASK for Android
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 180
 
     steps:
-      - name: Download repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install inspection tools
+      - name: Install unzip
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
 
-      - name: Extract RASK project
+      - name: Extract Unreal project
         run: |
-          mkdir -p extracted report
+          mkdir -p extracted
           unzip -q RASK_UE5_v3.zip -d extracted
-          echo "ZIP extracted successfully."
+          find extracted -name "*.uproject"
 
-      - name: Find Unreal project
+      - name: Locate Unreal Engine
+        id: unreal
+        shell: bash
         run: |
-          find extracted -name "*.uproject" -print \
-            | tee report/project-files.txt
+          UPROJECT=$(find extracted -name "*.uproject" -print -quit)
 
-          if ! grep -q "\.uproject$" report/project-files.txt; then
-            echo "ERROR: No Unreal project file found."
+          if [ -z "$UPROJECT" ]; then
+            echo "ERROR: Unreal project not found."
             exit 1
           fi
 
-      - name: Inspect project version
+          echo "UPROJECT=$GITHUB_WORKSPACE/$UPROJECT" >> "$GITHUB_ENV"
+
+          if [ -n "$UE_ROOT" ] && [ -f "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" ]; then
+            echo "UE_ROOT=$UE_ROOT" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          UAT=$(find /opt /usr/local /home/runner \
+            -name RunUAT.sh -print -quit 2>/dev/null || true)
+
+          if [ -z "$UAT" ]; then
+            echo "ERROR: Unreal Engine 5 is not installed on this runner."
+            exit 1
+          fi
+
+          echo "UE_ROOT=$(dirname "$(dirname "$(dirname "$(dirname "$UAT")")")")" >> "$GITHUB_ENV"
+
+      - name: Build Android APK
+        shell: bash
         run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
+          "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
+            -project="$UPROJECT" \
+            -noP4 \
+            -platform=Android \
+            -clientconfig=Development \
+            -cook -build -stage -pak -archive \
+            -archivedirectory="$GITHUB_WORKSPACE/RASK-APK" \
+            -unattended -utf8output
 
-          files = list(Path("extracted").rglob("*.uproject"))
-
-          for file in files:
-              data = json.loads(file.read_text())
-              print("Project:", file.name)
-              print("EngineAssociation:",
-                    data.get("EngineAssociation", "Not specified"))
-              print("Modules:", data.get("Modules", []))
-              print("Plugins:", len(data.get("Plugins", [])))
-          PY
-
-      - name: Check Android build prerequisites
-        run: |
-          {
-            echo "=== Runner information ==="
-            uname -a
-            echo "=== Unreal Engine availability ==="
-            command -v UnrealEditor || true
-            echo "=== Android SDK ==="
-            echo "${ANDROID_HOME:-Not configured}"
-            echo "=== Android NDK ==="
-            echo "${ANDROID_NDK_HOME:-Not configured}"
-          } | tee report/environment.txt
-
-      - name: Upload inspection report
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: RASK-UE5-Inspection
-          path: report/
+          name: RASK-Android-APK
+          path: RASK-APK/**/*.apk
+          if-no-files-found: error
           retention-days: 7
