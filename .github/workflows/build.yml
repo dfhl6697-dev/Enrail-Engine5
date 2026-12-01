@@ -1,0 +1,25 @@
+
+name: RASK Android Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Check project
+        run: |
+          echo "Checking RASK project..."
+          find . -name "*.uproject"
+
+      - name: Build status
+        run: |
+          echo "Project uploaded successfully."
+          echo "Unreal Engine build requires a runner with UE5 and Android SDK/NDK."
