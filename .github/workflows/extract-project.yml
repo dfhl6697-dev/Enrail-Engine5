@@ -15,7 +15,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Extract and validate Unity project
+      - name: Check archive and locate Unity project
+        id: locate
         shell: bash
         run: |
           set -euo pipefail
@@ -24,30 +25,58 @@ jobs:
             if [ -f "$candidate" ]; then ARCHIVE="$candidate"; break; fi
           done
           if [ -z "$ARCHIVE" ]; then
-            echo "::error::Could not find RASK_Unity6_FIXED.zip or RASK_Unity6.zip in repository root."
+            echo "::error::No RASK_Unity6_FIXED.zip or RASK_Unity6.zip in repository root."
+            ls -la
             exit 1
           fi
 
+          echo "Using archive: $ARCHIVE"
+          echo "Archive contents (first 100 entries):"
+          unzip -Z1 "$ARCHIVE" | head -100 || true
           mkdir -p /tmp/rask-unpack
           unzip -q "$ARCHIVE" -d /tmp/rask-unpack
 
+          PROJECT_DIR=""
           if [ -d /tmp/rask-unpack/Assets ] && [ -d /tmp/rask-unpack/Packages ] && [ -d /tmp/rask-unpack/ProjectSettings ]; then
             PROJECT_DIR=/tmp/rask-unpack
           else
-            mapfile -t matches < <(find /tmp/rask-unpack -mindepth 1 -maxdepth 3 -type d -name Assets -printf '%h\n' | while read -r d; do
-              [ -d "$d/Packages" ] && [ -d "$d/ProjectSettings" ] && echo "$d"
-            done | sort -u)
-            if [ "${#matches[@]}" -ne 1 ]; then
-              echo "::error::Expected exactly one Unity project containing Assets, Packages, and ProjectSettings; found ${#matches[@]}."
-              find /tmp/rask-unpack -maxdepth 3 -type d | head -80
-              exit 1
-            fi
-            PROJECT_DIR="${matches[0]}"
+            while IFS= read -r assets_dir; do
+              candidate="${assets_dir%/Assets}"
+              if [ -d "$candidate/Packages" ] && [ -d "$candidate/ProjectSettings" ]; then
+                if [ -n "$PROJECT_DIR" ]; then
+                  echo "::error::More than one Unity project found in archive."
+                  exit 1
+                fi
+                PROJECT_DIR="$candidate"
+              fi
+            done < <(find /tmp/rask-unpack -type d -name Assets -print)
           fi
 
-          echo "Unity project root detected at: $PROJECT_DIR"
-          rsync -a --exclude='.git/' --exclude='RASK_Unity6.zip' --exclude='RASK_Unity6_FIXED.zip' "$PROJECT_DIR"/ ./
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "::error::Unity project not found. Expected Assets, Packages, and ProjectSettings together."
+            find /tmp/rask-unpack -maxdepth 5 -type d | head -150
+            exit 1
+          fi
+          if [ ! -f "$PROJECT_DIR/ProjectSettings/ProjectVersion.txt" ]; then
+            echo "::error::ProjectVersion.txt is missing from the detected Unity project."
+            exit 1
+          fi
+          echo "Detected Unity project: $PROJECT_DIR"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
+      - name: Copy project files to repository root
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT_DIR="${{ steps.locate.outputs.project_dir }}"
+          shopt -s dotglob
+          for item in "$PROJECT_DIR"/*; do
+            name="$(basename "$item")"
+            case "$name" in
+              .git|.github|RASK_Unity6.zip|RASK_Unity6_FIXED.zip) continue ;;
+            esac
+            cp -a "$item" .
+          done
           test -d Assets
           test -d Packages
           test -d ProjectSettings
@@ -61,7 +90,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then
-            echo "No extracted project changes to commit."
+            echo "Project folders are already present; no commit needed."
           else
             git commit -m "Extract Unity project into repository root"
             git push
