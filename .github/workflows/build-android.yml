@@ -32,7 +32,8 @@ jobs:
           targetPlatform: Android
           buildsPath: build
           buildName: RASK
-          androidAppBundle: false
+          allowDirtyBuild: true
+          androidExportType: androidPackage
 
       - name: Upload APK
         if: success()
