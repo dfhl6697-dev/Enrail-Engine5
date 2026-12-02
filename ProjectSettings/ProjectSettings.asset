@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!129 &1
+PlayerSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 26
+  productGUID: 9a2b7c4d1e6f4a8b8c3d0e5f2a9b1c74
+  companyName: RASK
+  productName: RASK
+  bundleVersion: 1.0.0
+  applicationIdentifier:
+    Android: com.rask.game
+    Standalone: com.rask.game
+    iPhone: com.rask.game
+  activeInputHandler: 2
+  AndroidMinSdkVersion: 26
+  AndroidTargetArchitectures: 2
+  AndroidPreferredInstallLocation: 1
+  AndroidEnableSustainedPerformanceMode: 0
