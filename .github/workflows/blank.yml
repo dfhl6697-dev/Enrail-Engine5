@@ -1,5 +1,5 @@
 
-name: RASK Android APK Build Attempt
+name: RASK Unity 6 Android APK
 
 on:
   workflow_dispatch:
@@ -14,67 +14,52 @@ jobs:
   build:
     name: Build RASK for Android
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install unzip
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip
+        run: sudo apt-get update && sudo apt-get install -y unzip
 
-      - name: Extract Unreal project
+      - name: Extract Unity project
         run: |
-          mkdir -p extracted
-          unzip -q RASK_UE5_v3.zip -d extracted
-          find extracted -name "*.uproject"
+          mkdir -p unity-src
+          unzip -q RASK_Unity6.zip -d unity-src
 
-      - name: Locate Unreal Engine
-        id: unreal
+      - name: Locate Unity project
+        id: locate
         shell: bash
         run: |
-          UPROJECT=$(find extracted -name "*.uproject" -print -quit)
+          FILE=$(find unity-src -type f \
+            -path '*/ProjectSettings/ProjectVersion.txt' \
+            -print -quit)
 
-          if [ -z "$UPROJECT" ]; then
-            echo "ERROR: Unreal project not found."
+          if [ -z "$FILE" ]; then
+            echo "Unity project not found!"
             exit 1
           fi
 
-          echo "UPROJECT=$GITHUB_WORKSPACE/$UPROJECT" >> "$GITHUB_ENV"
-
-          if [ -n "$UE_ROOT" ] && [ -f "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" ]; then
-            echo "UE_ROOT=$UE_ROOT" >> "$GITHUB_ENV"
-            exit 0
-          fi
-
-          UAT=$(find /opt /usr/local /home/runner \
-            -name RunUAT.sh -print -quit 2>/dev/null || true)
-
-          if [ -z "$UAT" ]; then
-            echo "ERROR: Unreal Engine 5 is not installed on this runner."
-            exit 1
-          fi
-
-          echo "UE_ROOT=$(dirname "$(dirname "$(dirname "$(dirname "$UAT")")")")" >> "$GITHUB_ENV"
+          PROJECT=$(dirname "$(dirname "$FILE")")
+          echo "project_path=$PROJECT" >> "$GITHUB_OUTPUT"
+          echo "Found Unity project: $PROJECT"
 
       - name: Build Android APK
-        shell: bash
-        run: |
-          "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
-            -project="$UPROJECT" \
-            -noP4 \
-            -platform=Android \
-            -clientconfig=Development \
-            -cook -build -stage -pak -archive \
-            -archivedirectory="$GITHUB_WORKSPACE/RASK-APK" \
-            -unattended -utf8output
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          projectPath: ${{ steps.locate.outputs.project_path }}
+          targetPlatform: Android
+          buildName: RASK
+          buildPath: build/Android
+          allowDirtyBuild: true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: RASK-Android-APK
-          path: RASK-APK/**/*.apk
+          name: RASK-Unity-Android-APK
+          path: build/Android/**/*.apk
           if-no-files-found: error
           retention-days: 7
